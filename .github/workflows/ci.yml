@@ -1,0 +1,24 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-binary:
+    runs-on: ubuntu-latest
+    container:
+      image: devkitpro/devkitppc:20260221
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        submodules: recursive
+    - name: build binary
+      run: |
+        git config --global --add safe.directory "$GITHUB_WORKSPACE"
+        make dist
+    - uses: actions/upload-artifact@v7
+      with:
+       name: Bloopair_nightly
+       path: dist/*
