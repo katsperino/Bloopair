@@ -45,6 +45,8 @@ typedef struct {
     uint8_t comboLatched;
     // Ticks until the confirmation rumble is stopped
     uint8_t rumbleTicks;
+    // Diagnostic: was the challenge read pulse already given
+    uint8_t challengeReadPulsed;
     // Last LED mask set by the console
     uint8_t ledMask;
     // Was the reporting mode set to continuous
