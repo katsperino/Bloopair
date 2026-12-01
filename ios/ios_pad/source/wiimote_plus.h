@@ -60,6 +60,8 @@ typedef struct {
     int32_t gyroBias[3];
     int16_t prevGyro[3];
     uint8_t stillTicks;
+    uint8_t cfgLatched;
+    uint16_t cfgTicks;
 } WiimotePlusState;
 
 typedef struct Controller Controller;
