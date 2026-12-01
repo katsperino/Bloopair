@@ -636,7 +636,7 @@ static void handleWrite(Controller* controller, uint32_t address, const uint8_t*
 
 // Player leds: solid in pro controller mode, blinking in wii remote plus mode
 // (blinking only on switch controllers, the others don't support it)
-static uint8_t gyroConfig = 0; // TEST BUILD, see buildMplsData
+static uint8_t gyroConfig = 3; // 3 = pitch and yaw flipped (the build that fixed the flipping) // TEST BUILD, see buildMplsData
 
 static void applyLeds(Controller* controller)
 {
@@ -843,9 +843,10 @@ static void buildMplsData(Controller* controller, uint8_t* out)
 static void buildAccel(Controller* controller, uint8_t* acc, uint16_t* coreLsb)
 {
     // 4096 units per g in, 10 bit wiimote values out (~104 counts per g, zero at 512)
-    int32_t ax = controller->accel[0];
+    // sensor frame turned 180 degrees around the forward axis (x and z flip), confirmed in Splatoon
+    int32_t ax = -controller->accel[0];
     int32_t ay = -controller->accel[2];
-    int32_t az = controller->accel[1];
+    int32_t az = -controller->accel[1];
     if (!controller->hasMotion) {
         ax = 0; ay = 0; az = 4096;
     }
