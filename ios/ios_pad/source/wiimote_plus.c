@@ -195,15 +195,6 @@ static void rememberBda(const uint8_t* bda, int enabled)
     }
 }
 
-// Diagnostic rumble pulse (stopped by WiimotePlus_Tick)
-static void rumblePulse(Controller* controller, uint8_t ticks)
-{
-    if (controller->rumble) {
-        controller->rumble(controller, 1);
-        controller->wm.rumbleTicks = ticks;
-    }
-}
-
 int WiimotePlus_IsSupported(Controller* controller)
 {
     return controller->hasMotion;
@@ -332,13 +323,18 @@ static uint8_t readMplsRegister(Controller* controller, uint8_t addr)
             data = mpls_challenge_x;
         } else if (wm->challengeState == CHALLENGE_PARAM_Y_READY) {
             data = wm->challengeType ? mpls_challenge_y1 : mpls_challenge_y0;
-            // diagnostic: long pulse the first time the console reads the challenge answer
             if (!wm->challengeReadPulsed) {
                 wm->challengeReadPulsed = 1;
-                rumblePulse(controller, TICKS_MS(500));
+                wmlog("console is reading the challenge answer");
             }
         }
         return data ? data[addr - 0x50] : 0;
+    }
+
+    // 0xF0-0xF5 of an inactive M+, same values as bloopair's pro controller dump
+    if (!wm->mplsActive && addr >= 0xf0 && addr <= 0xf5) {
+        static const uint8_t inactive_f0[6] = { 0xff, 0xff, 0xff, 0x00, 0xff, 0xff };
+        return inactive_f0[addr - 0xf0];
     }
 
     switch (addr) {
@@ -476,8 +472,6 @@ static void activateMpls(Controller* controller, uint8_t mode)
     // M+ data is never encrypted
     wm->extEncrypted = 0;
 
-    // diagnostic: short pulse when the console activates the MotionPlus
-    rumblePulse(controller, TICKS_MS(150));
     wm->f0Written = 0;
 
     signalExtensionChange(controller);
@@ -627,11 +621,12 @@ static void handleWrite(Controller* controller, uint32_t address, const uint8_t*
 int WiimotePlus_HandleOutput(Controller* controller, const uint8_t* report, uint16_t len)
 {
     WiimotePlusState* wm = &controller->wm;
+    // log everything the console sends, in both modes
+    wmlogHex(wm->active ? "OUT[wm+]" : "OUT[pro]", report, len);
+
     if (!wm->active || len < 2) {
         return 0;
     }
-
-    wmlogHex("OUT", report, len);
 
     switch (report[0]) {
     case WM_REPORT_ID_LED:
@@ -854,7 +849,12 @@ static void sendInput(Controller* controller)
     uint16_t accLsb;
     buildAccel(controller, acc, &accLsb);
 
-    uint16_t core = buildCoreButtons(&mapped) | accLsb;
+    uint16_t buttons = buildCoreButtons(&mapped);
+    if (buttons != wm->lastCoreButtons) {
+        wm->lastCoreButtons = buttons;
+        wmlog("wii remote buttons: 1=%d 2=%d", (buttons & CORE_ONE) != 0, (buttons & CORE_TWO) != 0);
+    }
+    uint16_t core = buttons | accLsb;
 
     uint8_t rep[22];
     memset(rep, 0, sizeof(rep));

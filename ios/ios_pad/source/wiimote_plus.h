@@ -45,8 +45,10 @@ typedef struct {
     uint8_t comboLatched;
     // Ticks until the confirmation rumble is stopped
     uint8_t rumbleTicks;
-    // Diagnostic: was the challenge read pulse already given
+    // Diagnostic: was the challenge read already logged
     uint8_t challengeReadPulsed;
+    // Diagnostic: last logged wii remote buttons
+    uint16_t lastCoreButtons;
     // Last LED mask set by the console
     uint8_t ledMask;
     // Was the reporting mode set to continuous
