@@ -49,6 +49,8 @@ typedef struct {
     uint8_t challengeReadPulsed;
     // Mode feedback rumble: double buzz pattern, current motor state
     uint8_t rumbleDouble;
+    uint8_t cfgLatched;
+    uint16_t cfgTicks;
     uint8_t rumbleOn;
     // Diagnostic: last logged wii remote buttons
     uint16_t lastCoreButtons;
