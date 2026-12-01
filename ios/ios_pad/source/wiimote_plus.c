@@ -812,8 +812,11 @@ static void buildMplsData(Controller* controller, uint8_t* out)
         }
     }
 
-    int32_t pitch = g[0];
-    int32_t yaw   = g[1];
+    // The game expects the remote mounted upside down relative to the controller (like a remote
+    // strapped to the back), i.e. the sensor frame turned 180 degrees around the forward axis:
+    // the wiimote's x (pitch axis) and z (yaw axis) flip, forward (roll) stays.
+    int32_t pitch = -g[0];
+    int32_t yaw   = -g[1];
     int32_t roll  = -g[2];
 
     uint8_t ps, rs, ys;
@@ -834,9 +837,10 @@ static void buildMplsData(Controller* controller, uint8_t* out)
 static void buildAccel(Controller* controller, uint8_t* acc, uint16_t* coreLsb)
 {
     // 4096 units per g in, 10 bit wiimote values out (~104 counts per g, zero at 512)
-    int32_t ax = controller->accel[0];
+    // same 180 degree turn around the forward axis as the gyro: x and z flip
+    int32_t ax = -controller->accel[0];
     int32_t ay = -controller->accel[2];
-    int32_t az = controller->accel[1];
+    int32_t az = -controller->accel[1];
     if (!controller->hasMotion) {
         ax = 0; ay = 0; az = 4096;
     }
