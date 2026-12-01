@@ -636,6 +636,8 @@ static void handleWrite(Controller* controller, uint32_t address, const uint8_t*
 
 // Player leds: solid in pro controller mode, blinking in wii remote plus mode
 // (blinking only on switch controllers, the others don't support it)
+static uint8_t gyroConfig = 6; // TEST BUILD: bit0 pitch gyro, bit1 accel forward, bit2 accel up
+
 static void applyLeds(Controller* controller)
 {
     if (!controller->setPlayerLed) {
@@ -646,6 +648,8 @@ static void applyLeds(Controller* controller)
     if (controller->wm.active && controller->setPlayerLed == controllerSetLed_switch) {
         // switch subcommand 0x30: low nibble = on, high nibble = flashing
         led <<= 4;
+        // TEST BUILD: solid leds show the configuration number (1-8, binary)
+        led |= (gyroConfig + 1) & 0xf;
     }
 
     controller->setPlayerLed(controller, led);
@@ -825,8 +829,8 @@ static void buildMplsData(Controller* controller, uint8_t* out)
         }
     }
 
-    // pitch is flipped compared to the controller's axes, found by testing in Splatoon
-    int32_t pitch = -g[0];
+    // TEST BUILD: bit0 of gyroConfig flips the pitch direction
+    int32_t pitch = (gyroConfig & 1) ? -g[0] : g[0];
     int32_t yaw   = g[1];
     int32_t roll  = -g[2];
 
@@ -850,9 +854,10 @@ static void buildAccel(Controller* controller, uint8_t* acc, uint16_t* coreLsb)
     // 4096 units per g in, 10 bit wiimote values out (~104 counts per g, zero at 512)
     // sensor frame turned 180 degrees around the forward axis (x and z flip), confirmed in Splatoon
     // x is flipped compared to the controller's own axes, found by testing in Splatoon
+    // TEST BUILD: bit1 of gyroConfig flips forward (y), bit2 flips up (z)
     int32_t ax = -controller->accel[0];
-    int32_t ay = -controller->accel[2];
-    int32_t az = controller->accel[1];
+    int32_t ay = (gyroConfig & 2) ? controller->accel[2] : -controller->accel[2];
+    int32_t az = (gyroConfig & 4) ? -controller->accel[1] : controller->accel[1];
     if (!controller->hasMotion) {
         ax = 0; ay = 0; az = 4096;
     }
@@ -1087,6 +1092,26 @@ int WiimotePlus_Tick(Controller* controller)
         } else {
             wm->comboTicks = 0;
             wm->comboLatched = 0;
+        }
+    }
+
+    // TEST BUILD: Plus + L3 + R3 held for a second cycles the configuration
+    if (controller->isReady && controller->mapping && wm->active) {
+        BloopairReportBuffer mapped;
+        mapControllerInput(controller, &controller->reportBuffer, &mapped);
+
+        const uint32_t cfgCombo = BTN(BLOOPAIR_PRO_BUTTON_PLUS) | BTN(BLOOPAIR_PRO_BUTTON_STICK_L) | BTN(BLOOPAIR_PRO_BUTTON_STICK_R);
+        if ((mapped.buttons & cfgCombo) == cfgCombo) {
+            if (!wm->cfgLatched && ++wm->cfgTicks >= COMBO_HOLD_TICKS) {
+                wm->cfgLatched = 1;
+                wm->cfgTicks = 0;
+                gyroConfig = (gyroConfig + 1) & 7;
+                applyLeds(controller);
+                memset(wm->gyroBias, 0, sizeof(wm->gyroBias));
+            }
+        } else {
+            wm->cfgTicks = 0;
+            wm->cfgLatched = 0;
         }
     }
 
