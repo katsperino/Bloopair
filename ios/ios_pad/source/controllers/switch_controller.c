@@ -380,7 +380,8 @@ static void setPlayerLeds(Controller* controller)
 
     // if this is the right joycon swap led order
     if (sdata->device == SWITCH_DEVICE_JOYCON_RIGHT || sdata->device == SWITCH_DEVICE_TP_JOYCON_RIGHT) {
-        led = ((led & 1) << 3) | ((led & 2) << 1) | ((led & 4) >> 1) | ((led & 8) >> 3);
+        // (both nibbles: low = solid, high = flashing)
+        led = ((led & 0x11) << 3) | ((led & 0x22) << 1) | ((led & 0x44) >> 1) | ((led & 0x88) >> 3);
     }
 
     SwitchCommandRequest req;
