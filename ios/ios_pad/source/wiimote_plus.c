@@ -636,8 +636,6 @@ static void handleWrite(Controller* controller, uint32_t address, const uint8_t*
 
 // Player leds: solid in pro controller mode, blinking in wii remote plus mode
 // (blinking only on switch controllers, the others don't support it)
-static uint8_t rollFlipped = 1; // TEST BUILD
-
 static void applyLeds(Controller* controller)
 {
     if (!controller->setPlayerLed) {
@@ -827,12 +825,12 @@ static void buildMplsData(Controller* controller, uint8_t* out)
         }
     }
 
-    // Pitch is flipped, together with the accelerometer's forward axis in buildAccel (the game
-    // fuses both, so they have to agree). Found by testing in Splatoon.
     int32_t pitch = -g[0];
     int32_t yaw   = g[1];
-    // TEST BUILD: roll direction, toggled with Plus + L3 + R3 (1 long buzz = original, 2 short = flipped)
-    int32_t roll  = rollFlipped ? g[2] : -g[2];
+    // Pitch, roll and the accelerometer's x/forward axes are all flipped together (the sensor frame
+    // is turned 180 degrees around the vertical axis), the game fuses gyro and accelerometer so
+    // they have to agree. Found by testing in Splatoon.
+    int32_t roll  = g[2];
 
     uint8_t ps, rs, ys;
     uint16_t p = gyroToMpls(pitch, &ps);
@@ -1091,28 +1089,6 @@ int WiimotePlus_Tick(Controller* controller)
         } else {
             wm->comboTicks = 0;
             wm->comboLatched = 0;
-        }
-    }
-
-    // TEST BUILD: Plus + L3 + R3 held for a second toggles the roll direction
-    if (controller->isReady && controller->mapping && wm->active) {
-        BloopairReportBuffer mapped;
-        mapControllerInput(controller, &controller->reportBuffer, &mapped);
-
-        const uint32_t cfgCombo = BTN(BLOOPAIR_PRO_BUTTON_PLUS) | BTN(BLOOPAIR_PRO_BUTTON_STICK_L) | BTN(BLOOPAIR_PRO_BUTTON_STICK_R);
-        if ((mapped.buttons & cfgCombo) == cfgCombo) {
-            if (!wm->cfgLatched && ++wm->cfgTicks >= COMBO_HOLD_TICKS) {
-                wm->cfgLatched = 1;
-                wm->cfgTicks = 0;
-                rollFlipped = !rollFlipped;
-                wm->rumbleDouble = rollFlipped;
-                wm->rumbleTicks = rollFlipped ? FEEDBACK_DOUBLE_TICKS : FEEDBACK_LONG_TICKS;
-                wm->rumbleOn = 0;
-                memset(wm->gyroBias, 0, sizeof(wm->gyroBias));
-            }
-        } else {
-            wm->cfgTicks = 0;
-            wm->cfgLatched = 0;
         }
     }
 
