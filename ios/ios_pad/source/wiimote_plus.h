@@ -49,8 +49,6 @@ typedef struct {
     uint8_t challengeReadPulsed;
     // Mode feedback rumble: double buzz pattern, current motor state
     uint8_t rumbleDouble;
-    uint8_t cfgLatched;
-    uint16_t cfgTicks;
     uint8_t rumbleOn;
     // Diagnostic: last logged wii remote buttons
     uint16_t lastCoreButtons;
@@ -60,6 +58,8 @@ typedef struct {
     uint8_t continuous;
     // Estimated gyro drift (fixed point, 8 fractional bits)
     int32_t gyroBias[3];
+    int16_t prevGyro[3];
+    uint8_t stillTicks;
 } WiimotePlusState;
 
 typedef struct Controller Controller;

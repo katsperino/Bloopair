@@ -636,8 +636,6 @@ static void handleWrite(Controller* controller, uint32_t address, const uint8_t*
 
 // Player leds: solid in pro controller mode, blinking in wii remote plus mode
 // (blinking only on switch controllers, the others don't support it)
-static uint8_t gyroConfig = 1; // TEST BUILD: gyro direction flips, see buildMplsData
-
 static void applyLeds(Controller* controller)
 {
     if (!controller->setPlayerLed) {
@@ -648,8 +646,6 @@ static void applyLeds(Controller* controller)
     if (controller->wm.active && controller->setPlayerLed == controllerSetLed_switch) {
         // switch subcommand 0x30: low nibble = on, high nibble = flashing
         led <<= 4;
-        // TEST BUILD: solid leds show the gyro configuration number (1-8, binary)
-        led |= (gyroConfig + 1) & 0xf;
     }
 
     controller->setPlayerLed(controller, led);
@@ -798,31 +794,41 @@ static void buildMplsData(Controller* controller, uint8_t* out)
     // The M+ reports pitch (around x), roll (around y) and yaw (around z).
     WiimotePlusState* wm = &controller->wm;
 
-    // Slowly track the gyro's zero offset while the controller is (almost) still,
-    // so a resting controller doesn't drift. Only tiny rates (< ~1 deg/s) are
-    // considered, so intentional slow aiming isn't affected much.
+    // Track the gyro's zero offset while the controller is held still, so a resting
+    // controller doesn't drift. The offset of a real controller can be several deg/s, so
+    // "still" means: steady readings (little change between samples) for a third of a second,
+    // within ~7 deg/s of the current estimate.
     int32_t g[3];
-    int still = 1;
+    int32_t delta = 0;
+    int near = 1;
     for (int i = 0; i < 3; i++) {
+        int32_t d = controller->gyro[i] - wm->prevGyro[i];
+        delta += d < 0 ? -d : d;
+        wm->prevGyro[i] = controller->gyro[i];
+
         g[i] = controller->gyro[i] - (wm->gyroBias[i] >> 8);
-        if (g[i] > 16 || g[i] < -16) {
-            still = 0;
+        if (g[i] > 120 || g[i] < -120) {
+            near = 0;
         }
     }
-    if (still) {
+    if (near && delta <= 30) {
+        if (wm->stillTicks < 255) {
+            wm->stillTicks++;
+        }
+    } else {
+        wm->stillTicks = 0;
+    }
+    if (wm->stillTicks >= 30) {
         for (int i = 0; i < 3; i++) {
-            wm->gyroBias[i] += g[i]; // == (g << 8) / 256
+            wm->gyroBias[i] += g[i] * 2; // 1/128 per tick, bias is stored << 8
             g[i] = controller->gyro[i] - (wm->gyroBias[i] >> 8);
         }
     }
 
-    // TEST BUILD: gyro direction combination, cycled at runtime with Plus + L3 + R3.
-    // bit0 = flip pitch, bit1 = flip yaw, bit2 = flip roll (0 = original behaviour)
-    // TEST BUILD: gyro direction combination, cycled at runtime with Plus + L3 + R3.
-    // bit0 = flip pitch, bit1 = flip yaw, bit2 = flip roll (0 = original directions)
-    int32_t pitch = (gyroConfig & 1) ? -g[0] : g[0];
-    int32_t yaw   = (gyroConfig & 2) ? -g[1] : g[1];
-    int32_t roll  = (gyroConfig & 4) ? g[2] : -g[2];
+    // pitch is flipped compared to the controller's axes, found by testing in Splatoon
+    int32_t pitch = -g[0];
+    int32_t yaw   = g[1];
+    int32_t roll  = -g[2];
 
     uint8_t ps, rs, ys;
     uint16_t p = gyroToMpls(pitch, &ps);
@@ -1081,28 +1087,6 @@ int WiimotePlus_Tick(Controller* controller)
         } else {
             wm->comboTicks = 0;
             wm->comboLatched = 0;
-        }
-    }
-
-    // TEST BUILD: Plus + L3 + R3 held for a second cycles the gyro direction configuration
-    if (controller->isReady && controller->mapping && wm->active) {
-        BloopairReportBuffer mapped;
-        mapControllerInput(controller, &controller->reportBuffer, &mapped);
-
-        const uint32_t cfgCombo = BTN(BLOOPAIR_PRO_BUTTON_PLUS) | BTN(BLOOPAIR_PRO_BUTTON_STICK_L) | BTN(BLOOPAIR_PRO_BUTTON_STICK_R);
-        if ((mapped.buttons & cfgCombo) == cfgCombo) {
-            if (!wm->cfgLatched && ++wm->cfgTicks >= COMBO_HOLD_TICKS) {
-                wm->cfgLatched = 1;
-                wm->cfgTicks = 0;
-                gyroConfig = (gyroConfig + 1) & 7;
-                wmlog("gyro config %d", gyroConfig);
-                applyLeds(controller);
-                // restart gyro zero tracking
-                memset(wm->gyroBias, 0, sizeof(wm->gyroBias));
-            }
-        } else {
-            wm->cfgTicks = 0;
-            wm->cfgLatched = 0;
         }
     }
 
