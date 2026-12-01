@@ -361,6 +361,7 @@ static void activateMpls(Controller* controller, uint8_t mode)
     wm->challengeTimer = TICKS_MS(20);
     // M+ data is never encrypted
     wm->extEncrypted = 0;
+    wm->f0Written = 0;
 
     signalExtensionChange(controller);
 }
@@ -375,6 +376,7 @@ static void deactivateMpls(Controller* controller)
     wm->challengeState = CHALLENGE_ACTIVATING;
     wm->challengeTimer = 0;
     wm->extEncrypted = 0;
+    wm->f0Written = 0;
     wm->classicFormat = 1;
 
     signalExtensionChange(controller);
@@ -428,16 +430,18 @@ static void handleWrite(Controller* controller, uint32_t address, const uint8_t*
             if (len == 4) {
                 memcpy(controller->extensionKey + 12, data, 4);
                 wiimoteCryptoInit(&controller->cryptoState, controller->extensionKey);
-                wm->extEncrypted = 1;
+                // Like a real extension (see Dolphin's EncryptedExtension), the key alone
+                // doesn't enable encryption, register 0xF0 decides. Only if 0xF0 was never
+                // written fall back to encrypting once a key is set.
+                if (!wm->f0Written) {
+                    wm->extEncrypted = 1;
+                }
             }
             break;
         case 0xf0:
-            // writing 0x55 initializes the extension without encryption
-            if (data[0] == 0x55) {
-                wm->extEncrypted = 0;
-            } else if (data[0] == 0xaa) {
-                wm->extEncrypted = 1;
-            }
+            // 0xAA = encrypted, anything else (usually 0x55) = unencrypted
+            wm->f0Written = 1;
+            wm->extEncrypted = (data[0] == 0xaa);
             break;
         case 0xfe:
             // data format
