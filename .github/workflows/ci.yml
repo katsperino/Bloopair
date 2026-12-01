@@ -17,7 +17,7 @@ jobs:
     - name: build binary
       run: |
         git config --global --add safe.directory "$GITHUB_WORKSPACE"
-        make dist
+        make dist DEBUG=0
     - uses: actions/upload-artifact@v7
       with:
        name: Bloopair_nightly
