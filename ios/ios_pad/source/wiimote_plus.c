@@ -807,7 +807,8 @@ static void buildMplsData(Controller* controller, uint8_t* out)
         }
     }
 
-    int32_t pitch = g[0];
+    // the M+ pitch sign is opposite to the right-hand rule (confirmed in Splatoon)
+    int32_t pitch = -g[0];
     int32_t yaw   = g[1];
     int32_t roll  = -g[2];
 
