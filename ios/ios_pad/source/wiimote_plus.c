@@ -27,6 +27,9 @@
 #include "wiimote_plus_consts.h"
 #include "fsa.h"
 
+// from controllers/switch_controller.c
+void controllerSetLed_switch(Controller* controller, uint8_t led);
+
 int vsnprintf(char* str, size_t size, const char* format, va_list ap);
 int snprintf(char* str, size_t size, const char* format, ...);
 
@@ -125,6 +128,9 @@ static void wmlogHex(const char* prefix, const uint8_t* data, uint16_t len)
 
 #define COMBO_HOLD_TICKS     TICKS_MS(1000)
 #define RUMBLE_TICKS         TICKS_MS(200)
+// mode feedback: pro controller = one long buzz, wii remote plus = two short buzzes
+#define FEEDBACK_LONG_TICKS   TICKS_MS(500)
+#define FEEDBACK_DOUBLE_TICKS TICKS_MS(400)
 #define EXT_REPLUG_TICKS     TICKS_MS(50)
 
 // MotionPlus challenge states (register 0xF7)
@@ -618,11 +624,33 @@ static void handleWrite(Controller* controller, uint32_t address, const uint8_t*
     sendAck(controller, WM_REPORT_ID_MEMORY_WRITE, 0);
 }
 
+// Player leds: solid in pro controller mode, blinking in wii remote plus mode
+// (blinking only on switch controllers, the others don't support it)
+static void applyLeds(Controller* controller)
+{
+    if (!controller->setPlayerLed) {
+        return;
+    }
+
+    uint8_t led = controller->wm.ledMask & 0xf;
+    if (controller->wm.active && controller->setPlayerLed == controllerSetLed_switch) {
+        // switch subcommand 0x30: low nibble = on, high nibble = flashing
+        led <<= 4;
+    }
+
+    controller->setPlayerLed(controller, led);
+}
+
 int WiimotePlus_HandleOutput(Controller* controller, const uint8_t* report, uint16_t len)
 {
     WiimotePlusState* wm = &controller->wm;
     // log everything the console sends, in both modes
     wmlogHex(wm->active ? "OUT[wm+]" : "OUT[pro]", report, len);
+
+    // keep track of the player number in both modes
+    if (len >= 2 && report[0] == WM_REPORT_ID_LED) {
+        wm->ledMask = (report[1] >> 4) & 0xf;
+    }
 
     if (!wm->active || len < 2) {
         return 0;
@@ -630,9 +658,9 @@ int WiimotePlus_HandleOutput(Controller* controller, const uint8_t* report, uint
 
     switch (report[0]) {
     case WM_REPORT_ID_LED:
-        wm->ledMask = (report[1] >> 4) & 0xf;
-        // let the regular handler set the controller leds and send the ack
-        return 0;
+        applyLeds(controller);
+        sendAck(controller, WM_REPORT_ID_LED, 0);
+        return 1;
     case WM_REPORT_ID_REPORT_MODE:
         if (len < 3) {
             return 0;
@@ -940,11 +968,13 @@ static void setMode(Controller* controller, int enabled)
     sendInputData(controller->handle, status, sizeof(status));
     wm->pendingStatusTicks = EXT_REPLUG_TICKS;
 
-    // short rumble as feedback (two pulses would be nicer, but one is enough)
-    if (controller->rumble) {
-        controller->rumble(controller, 1);
-        wm->rumbleTicks = RUMBLE_TICKS;
-    }
+    // leds: blinking = wii remote plus, solid = pro controller
+    applyLeds(controller);
+
+    // rumble: two short buzzes = wii remote plus, one long buzz = pro controller
+    wm->rumbleDouble = enabled;
+    wm->rumbleTicks = enabled ? FEEDBACK_DOUBLE_TICKS : FEEDBACK_LONG_TICKS;
+    wm->rumbleOn = 0;
 }
 
 void WiimotePlus_OnInit(Controller* controller)
@@ -965,9 +995,22 @@ int WiimotePlus_Tick(Controller* controller)
 {
     WiimotePlusState* wm = &controller->wm;
 
-    // confirmation rumble
-    if (wm->rumbleTicks && --wm->rumbleTicks == 0 && controller->rumble) {
-        controller->rumble(controller, 0);
+    // mode feedback rumble
+    if (wm->rumbleTicks && controller->rumble) {
+        uint16_t t = --wm->rumbleTicks;
+        uint8_t on;
+        if (t == 0) {
+            on = 0;
+        } else if (wm->rumbleDouble) {
+            // on 130ms, off 120ms, on 140ms
+            on = (t >= TICKS_MS(270)) || (t < TICKS_MS(150));
+        } else {
+            on = 1;
+        }
+        if (on != wm->rumbleOn || t == 0) {
+            wm->rumbleOn = on;
+            controller->rumble(controller, on);
+        }
     }
 
     // mode toggle combo: Minus + L3 + R3 held for a second
