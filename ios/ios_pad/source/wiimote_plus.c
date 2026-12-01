@@ -25,6 +25,95 @@
 #include "utils.h"
 #include "wiimote_crypto.h"
 #include "wiimote_plus_consts.h"
+#include "fsa.h"
+
+int vsnprintf(char* str, size_t size, const char* format, va_list ap);
+int snprintf(char* str, size_t size, const char* format, ...);
+
+/* ------------------------------------------------------------------------- */
+/* Diagnostic log: sd:/wiiu/bloopair/logs/wmplus.txt                         */
+/* ------------------------------------------------------------------------- */
+
+#define WMLOG_PATH       BLOOPAIR_MOUNT_PATH "/wiiu/bloopair/logs/wmplus.txt"
+#define WMLOG_BUF_SIZE   256
+#define WMLOG_MAX_BYTES  (512 * 1024)
+
+static int logSemaphore = -1;
+static int logFile = -1;
+static char* logBuf = NULL;
+static uint32_t logBytes = 0;
+static uint8_t logFailed = 0;
+
+static void wmlog(const char* fmt, ...)
+{
+    if (logFailed || gFsaHandle < 0 || logBytes > WMLOG_MAX_BYTES) {
+        return;
+    }
+
+    if (logSemaphore < 0) {
+        logSemaphore = IOS_CreateSemaphore(1, 1);
+        if (logSemaphore < 0) {
+            logFailed = 1;
+            return;
+        }
+    }
+
+    IOS_WaitSemaphore(logSemaphore, 0);
+
+    if (!logBuf) {
+        logBuf = IOS_AllocAligned(CROSS_PROCESS_HEAP_ID, WMLOG_BUF_SIZE, 0x40);
+        if (!logBuf) {
+            logFailed = 1;
+            IOS_SignalSemaphore(logSemaphore);
+            return;
+        }
+    }
+
+    if (logFile < 0) {
+        FSA_MakeDir(gFsaHandle, BLOOPAIR_MOUNT_PATH "/wiiu/bloopair/logs", 0x600);
+        if (FSA_OpenFile(gFsaHandle, WMLOG_PATH, "w", &logFile) < 0) {
+            logFile = -1;
+            logFailed = 1;
+            IOS_SignalSemaphore(logSemaphore);
+            return;
+        }
+    }
+
+    uint64_t time;
+    IOS_GetAbsTime64(&time);
+    int n = snprintf(logBuf, WMLOG_BUF_SIZE, "%lu.%03lu ", (uint32_t) (time / 1000000), (uint32_t) ((time / 1000) % 1000));
+
+    va_list args;
+    va_start(args, fmt);
+    n += vsnprintf(logBuf + n, WMLOG_BUF_SIZE - n - 1, fmt, args);
+    va_end(args);
+    if (n > WMLOG_BUF_SIZE - 2) {
+        n = WMLOG_BUF_SIZE - 2;
+    }
+    logBuf[n++] = '\n';
+
+    if (FSA_WriteFile(gFsaHandle, logBuf, 1, n, logFile, 0) < 0) {
+        FSA_CloseFile(gFsaHandle, logFile);
+        logFile = -1;
+        logFailed = 1;
+    } else {
+        FSA_FlushFile(gFsaHandle, logFile);
+        logBytes += n;
+    }
+
+    IOS_SignalSemaphore(logSemaphore);
+}
+
+static void wmlogHex(const char* prefix, const uint8_t* data, uint16_t len)
+{
+    char hex[3 * 24 + 1];
+    uint16_t n = MIN(len, 24);
+    for (uint16_t i = 0; i < n; i++) {
+        snprintf(hex + i * 3, 4, "%02x ", data[i]);
+    }
+    hex[n * 3] = '\0';
+    wmlog("%s (%u): %s", prefix, len, hex);
+}
 
 // ticks are 10ms (the report thread interval)
 #define TICKS_MS(ms) ((ms) / 10)
@@ -153,12 +242,16 @@ static void sendStatusReport(Controller* controller, int extConnected)
     rep[4] = 0;
     rep[5] = 0;
     rep[6] = 0x40 + MIN(controller->battery, 4) * 0x2c; // 0x40-0xf0, roughly a real wiimote's battery range
+    wmlogHex("STATUS", rep, sizeof(rep));
     sendInputData(controller->handle, rep, sizeof(rep));
 }
 
 static void sendAck(Controller* controller, uint8_t report, uint8_t result)
 {
     uint8_t rep[5] = { WM_REPORT_ID_ACKNOWLEDGE, 0, 0, report, result };
+    if (result != 0) {
+        wmlogHex("ACK-ERR", rep, sizeof(rep));
+    }
     sendInputData(controller->handle, rep, sizeof(rep));
 }
 
@@ -293,6 +386,7 @@ static void sendReadData(Controller* controller, uint8_t result, uint16_t offset
     if (data && size) {
         memcpy(&rep[6], data, size);
     }
+    wmlogHex("READ", rep, sizeof(rep));
     sendInputData(controller->handle, rep, sizeof(rep));
 }
 
@@ -366,6 +460,7 @@ static void activateMpls(Controller* controller, uint8_t mode)
     WiimotePlusState* wm = &controller->wm;
 
     DEBUG_PRINT("wm+: M+ activated, mode %x\n", mode);
+    wmlog("M+ activated, mode %02x", mode);
     wm->mplsActive = 1;
     wm->mplsMode = mode;
     wm->mplsFrame = 0;
@@ -388,6 +483,7 @@ static void deactivateMpls(Controller* controller)
     WiimotePlusState* wm = &controller->wm;
 
     DEBUG_PRINT("wm+: M+ deactivated\n");
+    wmlog("M+ deactivated");
     wm->mplsActive = 0;
     wm->mplsMode = 0;
     wm->challengeState = CHALLENGE_ACTIVATING;
@@ -529,6 +625,8 @@ int WiimotePlus_HandleOutput(Controller* controller, const uint8_t* report, uint
     if (!wm->active || len < 2) {
         return 0;
     }
+
+    wmlogHex("OUT", report, len);
 
     switch (report[0]) {
     case WM_REPORT_ID_LED:
@@ -797,6 +895,14 @@ static void sendInput(Controller* controller)
         pos += extBytes;
     }
 
+    // log a few consecutive reports every ~2 seconds (to see both M+ and classic frames)
+    static uint16_t sampleCounter = 0;
+    if ((sampleCounter++ % 200) < 3) {
+        wmlog("gyro raw %d %d %d accel %d %d %d", controller->gyro[0], controller->gyro[1], controller->gyro[2],
+            controller->accel[0], controller->accel[1], controller->accel[2]);
+        wmlogHex("IN", rep, pos);
+    }
+
     sendInputData(controller->handle, rep, pos);
 }
 
@@ -809,6 +915,7 @@ static void setMode(Controller* controller, int enabled)
     WiimotePlusState* wm = &controller->wm;
 
     DEBUG_PRINT("wm+: %s Wii Remote Plus mode\n", enabled ? "enabling" : "disabling");
+    wmlog("mode %s (hasMotion %d)", enabled ? "WII REMOTE PLUS" : "PRO CONTROLLER", controller->hasMotion);
 
     uint8_t ledMask = wm->ledMask;
     memset(wm, 0, sizeof(*wm));
@@ -899,6 +1006,7 @@ int WiimotePlus_Tick(Controller* controller)
             wm->challengeState = CHALLENGE_PARAM_Y_READY;
             break;
         }
+        wmlog("challenge state %02x", wm->challengeState);
     }
 
     if (controller->isReady && controller->dataReportingMode >= 0x30 && wm->pendingStatusTicks == 0) {
