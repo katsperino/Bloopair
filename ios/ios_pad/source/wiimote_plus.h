@@ -26,6 +26,8 @@ typedef struct {
     uint8_t mplsMode;
     // Is the classic controller extension encrypted?
     uint8_t extEncrypted;
+    // Was the encryption register (0xF0) written since the extension was (re)plugged?
+    uint8_t f0Written;
     // Classic controller data format (1 = default 6 bytes, 3 = 8 bytes)
     uint8_t classicFormat;
     // MotionPlus "challenge" state (register 0xF7) and type (register 0xF1)
