@@ -26,6 +26,7 @@
 #include "wiimote_crypto.h"
 #include "wiimote_plus_consts.h"
 #include "fsa.h"
+#include "wud.h"
 
 // from controllers/switch_controller.c
 void controllerSetLed_switch(Controller* controller, uint8_t led);
@@ -337,10 +338,14 @@ static uint8_t readMplsRegister(Controller* controller, uint8_t addr)
         return data ? data[addr - 0x50] : 0;
     }
 
-    // 0xF0-0xF5 of an inactive M+, same values as bloopair's pro controller dump
-    if (!wm->mplsActive && addr >= 0xf0 && addr <= 0xf5) {
-        static const uint8_t inactive_f0[6] = { 0xff, 0xff, 0xff, 0x00, 0xff, 0xff };
-        return inactive_f0[addr - 0xf0];
+    // 0xF0-0xF5 and 0xF7 of an inactive M+, values from a real MotionPlus dump (wiibrew)
+    if (!wm->mplsActive) {
+        if (addr >= 0xf0 && addr <= 0xf5) {
+            return 0xff;
+        }
+        if (addr == 0xf7) {
+            return 0x10;
+        }
     }
 
     switch (addr) {
@@ -943,6 +948,8 @@ static void sendInput(Controller* controller)
 /* Mode handling                                                             */
 /* ------------------------------------------------------------------------- */
 
+static void applyDeviceName(Controller* controller, int wiiRemotePlus);
+
 static void setMode(Controller* controller, int enabled)
 {
     WiimotePlusState* wm = &controller->wm;
@@ -957,6 +964,9 @@ static void setMode(Controller* controller, int enabled)
     wm->active = enabled;
 
     rememberBda(controller->bda, enabled);
+
+    // takes effect the next time the controller connects
+    applyDeviceName(controller, enabled);
 
     // Extension key / encryption state of the old extension is no longer valid
     memset(controller->extensionKey, 0, sizeof(controller->extensionKey));
@@ -977,6 +987,28 @@ static void setMode(Controller* controller, int enabled)
     wm->rumbleOn = 0;
 }
 
+// The bluetooth name the console sees on connect. A real Wii Remote Plus is "-TR",
+// bloopair registers all its controllers as a Wii U Pro Controller ("-UC").
+static void applyDeviceName(Controller* controller, int wiiRemotePlus)
+{
+    WUDDevInfo* info = WUDiGetDevInfo(controller->bda);
+    if (!info) {
+        wmlog("no WUD device info, name unchanged");
+        return;
+    }
+
+    // only touch names bloopair registered itself
+    if (memcmp(info->name, "Nintendo RVL-CNT-01-", 20) != 0) {
+        wmlog("device name '%s' left alone", info->name);
+        return;
+    }
+
+    info->name[20] = wiiRemotePlus ? 'T' : 'U';
+    info->name[21] = wiiRemotePlus ? 'R' : 'C';
+    info->name[22] = '\0';
+    wmlog("device name now '%s'", info->name);
+}
+
 void WiimotePlus_OnInit(Controller* controller)
 {
     wmlog("controller %d connected, type %02x, remembered wii remote mode %d", controller->handle, controller->type,
@@ -989,6 +1021,10 @@ void WiimotePlus_OnInit(Controller* controller)
     if (findKnownBda(controller->bda) >= 0) {
         controller->wm.active = 1;
     }
+
+    // this runs before the console is told about the connection,
+    // so the console sees the name matching the current mode
+    applyDeviceName(controller, controller->wm.active);
 }
 
 int WiimotePlus_Tick(Controller* controller)
