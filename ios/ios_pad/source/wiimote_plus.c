@@ -636,7 +636,7 @@ static void handleWrite(Controller* controller, uint32_t address, const uint8_t*
 
 // Player leds: solid in pro controller mode, blinking in wii remote plus mode
 // (blinking only on switch controllers, the others don't support it)
-static uint8_t gyroConfig = 3; // 3 = pitch and yaw flipped (the build that fixed the flipping) // TEST BUILD, see buildMplsData
+static uint8_t gyroConfig = 2; // 2 = only yaw flipped // TEST BUILD, see buildMplsData
 
 static void applyLeds(Controller* controller)
 {
