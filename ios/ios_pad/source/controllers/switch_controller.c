@@ -362,6 +362,16 @@ static void setVibration(Controller* controller, uint8_t enabled)
     sendCommand(controller, &req, sizeof(req.vibration_enabled));
 }
 
+static void setImu(Controller* controller, uint8_t enabled)
+{
+    SwitchCommandRequest req;
+    req.command = SWITCH_COMMAND_ENABLE_IMU;
+
+    req.imu_enabled = enabled;
+
+    sendCommand(controller, &req, sizeof(req.imu_enabled));
+}
+
 static void setPlayerLeds(Controller* controller)
 {
     SwitchData* sdata = (SwitchData*) controller->additionalData;
@@ -440,6 +450,31 @@ static int switchConfigCalibrationEnabled(Controller* controller)
     return !config->disableCalibration;
 }
 
+static void continueAfterImu(Controller* controller)
+{
+    SwitchData* sdata = (SwitchData*) controller->additionalData;
+
+    /* Calibration causes issues for some third-party controllers */
+    if ((sdata->device == SWITCH_DEVICE_JOYCON_LEFT || /*sdata->device == SWITCH_DEVICE_TP_JOYCON_LEFT ||*/
+         sdata->device == SWITCH_DEVICE_JOYCON_RIGHT || /*sdata->device == SWITCH_DEVICE_TP_JOYCON_RIGHT ||*/
+         sdata->device == SWITCH_DEVICE_PRO || /*sdata->device == SWITCH_DEVICE_TP_PRO ||*/
+         sdata->device == SWITCH_DEVICE_N64) && switchConfigCalibrationEnabled(controller)) {
+        // Start by reading the user calibration
+        readSpiFlash(controller, SWITCH_USER_CALIBRATION_ADDRESS, sizeof(SwitchRawUserStickCalibration));
+    } else if (sdata->has_imu) {
+        // IMU data is only sent with full reports, which need stick calibration.
+        // Without reading the calibration use typical values (12 bit axes).
+        SwitchStickCalibration def = { .max = 2048 + 1400, .center = 2048, .min = 2048 - 1400 };
+        sdata->left_calib_x = sdata->left_calib_y = def;
+        sdata->right_calib_x = sdata->right_calib_y = def;
+        sdata->has_left_calib = sdata->has_right_calib = 1;
+        setInputReportMode(controller, SWITCH_INPUT_REPORT_ID);
+    } else {
+        // Don't need to wait for calibration, controller is ready now
+        controller->isReady = 1;
+    }
+}
+
 static void handle_command_response(Controller* controller, SwitchCommandResponse* resp)
 {
     // Early return for controllers that are already initialized
@@ -450,6 +485,14 @@ static void handle_command_response(Controller* controller, SwitchCommandRespons
     SwitchData* sdata = (SwitchData*) controller->additionalData;
 
     DEBUG_PRINT("subcmd respone 0x%x\n", resp->command);
+
+    // Enabling the IMU is optional (some third-party controllers don't have one),
+    // continue with the regular initialization whether it worked or not
+    if (resp->command == SWITCH_COMMAND_ENABLE_IMU) {
+        sdata->has_imu = (resp->ack & 0x80) != 0;
+        continueAfterImu(controller);
+        return;
+    }
 
     if ((resp->ack & 0x80) == 0) {
         DEBUG_PRINT("switch subcmd 0x%x failed\n", resp->command);
@@ -474,16 +517,13 @@ static void handle_command_response(Controller* controller, SwitchCommandRespons
         // enable rumble
         setVibration(controller, 1);
     } else if (resp->command == SWITCH_COMMAND_ENABLE_VIBRATION) {
-        /* Calibration causes issues for some third-party controllers */
-        if ((sdata->device == SWITCH_DEVICE_JOYCON_LEFT || /*sdata->device == SWITCH_DEVICE_TP_JOYCON_LEFT ||*/
-             sdata->device == SWITCH_DEVICE_JOYCON_RIGHT || /*sdata->device == SWITCH_DEVICE_TP_JOYCON_RIGHT ||*/
-             sdata->device == SWITCH_DEVICE_PRO || /*sdata->device == SWITCH_DEVICE_TP_PRO ||*/
-             sdata->device == SWITCH_DEVICE_N64) && switchConfigCalibrationEnabled(controller)) {
-            // Start by reading the user calibration
-            readSpiFlash(controller, SWITCH_USER_CALIBRATION_ADDRESS, sizeof(SwitchRawUserStickCalibration));
+        if (sdata->device == SWITCH_DEVICE_JOYCON_LEFT || sdata->device == SWITCH_DEVICE_TP_JOYCON_LEFT ||
+            sdata->device == SWITCH_DEVICE_JOYCON_RIGHT || sdata->device == SWITCH_DEVICE_TP_JOYCON_RIGHT ||
+            sdata->device == SWITCH_DEVICE_PRO || sdata->device == SWITCH_DEVICE_TP_PRO) {
+            // enable the gyro/accelerometer, used for Wii Remote Plus emulation
+            setImu(controller, 1);
         } else {
-            // Don't need to wait for calibration, controller is ready now
-            controller->isReady = 1;
+            continueAfterImu(controller);
         }
     } else if (resp->command == SWITCH_COMMAND_SPI_FLASH_READ) {
         uint32_t address = bswap32(resp->spi_flash_read.address);
@@ -672,6 +712,46 @@ void controllerData_switch(Controller* controller, uint8_t* buf, uint16_t len)
         handle_command_response(controller, &rep->response);
     } else if (buf[0] == SWITCH_INPUT_REPORT_ID) {
         handle_input_report(controller, (SwitchInputReport*) buf);
+
+        SwitchData* sdata = (SwitchData*) controller->additionalData;
+        if (sdata->has_imu && len >= sizeof(SwitchInputReport) + 3 * sizeof(SwitchImuSample)) {
+            const uint8_t* imu = buf + sizeof(SwitchInputReport);
+            int32_t gyro[3] = { 0 };
+            int16_t accel[3] = { 0 };
+            for (int s = 0; s < 3; s++) {
+                for (int i = 0; i < 3; i++) {
+                    // samples are little endian, read them byte-wise (they're unaligned)
+                    const uint8_t* a = imu + s * sizeof(SwitchImuSample) + i * 2;
+                    const uint8_t* g = imu + s * sizeof(SwitchImuSample) + 6 + i * 2;
+                    gyro[i] += (int16_t) (g[0] | (g[1] << 8));
+                    accel[i] = (int16_t) (a[0] | (a[1] << 8));
+                }
+            }
+            // average the 3 gyro samples, use the latest accel sample
+            for (int i = 0; i < 3; i++) {
+                gyro[i] /= 3;
+            }
+
+            // Switch IMU axes: x = forward, y = left, z = up. Convert to SDL convention
+            // (x = right, y = up, z = towards player), like SDL does.
+            // Gyro: ~16.4 units per deg/s (+-2000 dps), accel: 4096 units per g (+-8G)
+            controller->gyro[0] = -gyro[1];
+            controller->gyro[1] = gyro[2];
+            controller->gyro[2] = -gyro[0];
+            controller->accel[0] = -accel[1];
+            controller->accel[1] = accel[2];
+            controller->accel[2] = -accel[0];
+
+            // The right Joy-Con has some axes flipped
+            if (sdata->device == SWITCH_DEVICE_JOYCON_RIGHT || sdata->device == SWITCH_DEVICE_TP_JOYCON_RIGHT) {
+                controller->gyro[0] = -controller->gyro[0];
+                controller->gyro[1] = -controller->gyro[1];
+                controller->accel[0] = -controller->accel[0];
+                controller->accel[1] = -controller->accel[1];
+            }
+
+            controller->hasMotion = 1;
+        }
     } else if (buf[0] == SWITCH_BASIC_INPUT_REPORT_ID) {
         handle_basic_input_report(controller, (SwitchBasicInputReport*) buf);
     }

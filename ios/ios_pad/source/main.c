@@ -417,6 +417,11 @@ void processSmdMessages(void)
             // clear the rumble bit
             report->rumble.rumble = 0;
 
+            // Wii Remote Plus emulation handles its own memory/status/mode reports
+            if (WiimotePlus_HandleOutput(controller, report->data, msg.length)) {
+                continue;
+            }
+
             switch (report->report_id) {
             case WM_REPORT_ID_RUMBLE: {
                 // rumble will already be handled based on the rumble bit above, so just acknowledge the report
