@@ -101,6 +101,15 @@ static void rememberBda(const uint8_t* bda, int enabled)
     }
 }
 
+// Diagnostic rumble pulse (stopped by WiimotePlus_Tick)
+static void rumblePulse(Controller* controller, uint8_t ticks)
+{
+    if (controller->rumble) {
+        controller->rumble(controller, 1);
+        controller->wm.rumbleTicks = ticks;
+    }
+}
+
 int WiimotePlus_IsSupported(Controller* controller)
 {
     return controller->hasMotion;
@@ -225,6 +234,11 @@ static uint8_t readMplsRegister(Controller* controller, uint8_t addr)
             data = mpls_challenge_x;
         } else if (wm->challengeState == CHALLENGE_PARAM_Y_READY) {
             data = wm->challengeType ? mpls_challenge_y1 : mpls_challenge_y0;
+            // diagnostic: long pulse the first time the console reads the challenge answer
+            if (!wm->challengeReadPulsed) {
+                wm->challengeReadPulsed = 1;
+                rumblePulse(controller, TICKS_MS(500));
+            }
         }
         return data ? data[addr - 0x50] : 0;
     }
@@ -361,6 +375,9 @@ static void activateMpls(Controller* controller, uint8_t mode)
     wm->challengeTimer = TICKS_MS(20);
     // M+ data is never encrypted
     wm->extEncrypted = 0;
+
+    // diagnostic: short pulse when the console activates the MotionPlus
+    rumblePulse(controller, TICKS_MS(150));
     wm->f0Written = 0;
 
     signalExtensionChange(controller);
