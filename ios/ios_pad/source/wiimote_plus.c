@@ -34,8 +34,9 @@ void controllerSetLed_switch(Controller* controller, uint8_t led);
 int vsnprintf(char* str, size_t size, const char* format, va_list ap);
 int snprintf(char* str, size_t size, const char* format, ...);
 
+#ifdef WMPLUS_LOG
 /* ------------------------------------------------------------------------- */
-/* Diagnostic log: sd:/wiiu/bloopair/logs/wmplus.txt                         */
+/* Diagnostic log: sd:/wiiu/bloopair/wmplus.txt (WMPLUS_LOG)                  */
 /* ------------------------------------------------------------------------- */
 
 #define WMLOG_PATH       BLOOPAIR_MOUNT_PATH "/wiiu/bloopair/wmplus.txt"
@@ -123,6 +124,10 @@ static void wmlogHex(const char* prefix, const uint8_t* data, uint16_t len)
     hex[n * 3] = '\0';
     wmlog("%s (%u): %s", prefix, len, hex);
 }
+#else
+#define wmlog(...)    do { } while (0)
+#define wmlogHex(...) do { } while (0)
+#endif
 
 // ticks are 10ms (the report thread interval)
 #define TICKS_MS(ms) ((ms) / 10)
