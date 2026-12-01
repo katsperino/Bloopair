@@ -67,7 +67,7 @@ In Wii Remote Plus mode:
 1. Switch your controller to Wii Remote Plus mode and reconnect it (see above).
 2. In Battle Dojo, on the controller selection screen: hold D-pad down, hold B, then press ZR and ZL.
 3. Press right stick click (Wii Remote "2") to turn on motion controls.
-4. If an axis moves the wrong way, use Splatoon's invert options.
+4. The axis directions and accelerometer orientation were tuned by hand with a Switch Pro Controller in Splatoon. Other controllers may need different signs (see `buildMplsData` / `buildAccel` in `wiimote_plus.c`).
 
 Debug logging of the Wii Remote protocol to `sd:/wiiu/bloopair/wmplus.txt` can be enabled by building with `-DWMPLUS_LOG`.
 
