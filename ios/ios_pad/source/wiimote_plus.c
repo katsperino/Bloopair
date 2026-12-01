@@ -636,7 +636,7 @@ static void handleWrite(Controller* controller, uint32_t address, const uint8_t*
 
 // Player leds: solid in pro controller mode, blinking in wii remote plus mode
 // (blinking only on switch controllers, the others don't support it)
-static uint8_t gyroConfig = 2; // 2 = only yaw flipped // TEST BUILD, see buildMplsData
+static uint8_t gyroConfig = 6; // TEST BUILD: accelerometer axis flips, see buildAccel
 
 static void applyLeds(Controller* controller)
 {
@@ -821,9 +821,10 @@ static void buildMplsData(Controller* controller, uint8_t* out)
     // the wiimote's x (pitch axis) and z (yaw axis) flip, forward (roll) stays.
     // TEST BUILD: gyro direction combination, cycled at runtime with Plus + L3 + R3.
     // bit0 = flip pitch, bit1 = flip yaw, bit2 = flip roll (0 = original behaviour)
-    int32_t pitch = (gyroConfig & 1) ? -g[0] : g[0];
-    int32_t yaw   = (gyroConfig & 2) ? -g[1] : g[1];
-    int32_t roll  = (gyroConfig & 4) ? g[2] : -g[2];
+    // (gyro directions are settled: the original ones. gyroConfig now selects accelerometer axis flips)
+    int32_t pitch = g[0];
+    int32_t yaw   = g[1];
+    int32_t roll  = -g[2];
 
     uint8_t ps, rs, ys;
     uint16_t p = gyroToMpls(pitch, &ps);
@@ -844,9 +845,10 @@ static void buildAccel(Controller* controller, uint8_t* acc, uint16_t* coreLsb)
 {
     // 4096 units per g in, 10 bit wiimote values out (~104 counts per g, zero at 512)
     // sensor frame turned 180 degrees around the forward axis (x and z flip), confirmed in Splatoon
-    int32_t ax = -controller->accel[0];
-    int32_t ay = -controller->accel[2];
-    int32_t az = -controller->accel[1];
+    // TEST BUILD: bit0 flips x, bit1 flips forward (y), bit2 flips up (z)
+    int32_t ax = (gyroConfig & 1) ? -controller->accel[0] : controller->accel[0];
+    int32_t ay = (gyroConfig & 2) ? controller->accel[2] : -controller->accel[2];
+    int32_t az = (gyroConfig & 4) ? -controller->accel[1] : controller->accel[1];
     if (!controller->hasMotion) {
         ax = 0; ay = 0; az = 4096;
     }
