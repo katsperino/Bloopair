@@ -48,10 +48,14 @@ your controller's gyro, for example Splatoon's hidden Battle Dojo motion control
 Supported controllers: DualSense / DualSense Edge, DualShock 4, Switch Pro Controller and Joy-Cons.
 
 **Toggle:** hold `Minus + left stick click + right stick click` (in the Pro Controller button layout;
-on a DualSense that's Create + L3 + R3) for one second. The controller rumbles briefly.
-Do the same again to switch back to normal Pro Controller mode.
+on a DualSense that's Create + L3 + R3) for one second. Two short buzzes = Wii Remote Plus mode, one long buzz = back to Pro Controller mode.
+On Switch controllers the player LED blinks while in Wii Remote Plus mode and is solid in Pro Controller mode.
 The mode is remembered for that controller until the console is turned off.
-If a game doesn't pick up the change, turn the controller off and on again: it reconnects in the new mode.
+
+**After switching, turn the controller off and on again.** The console only checks for a MotionPlus
+when a controller connects, and in Wii Remote Plus mode the controller then also connects under the
+Bluetooth name of a real Wii Remote Plus (`Nintendo RVL-CNT-01-TR`), which the console needs before it
+will turn on the MotionPlus. The name is only changed in memory, no re-pairing needed.
 
 In Wii Remote Plus mode:
 - Buttons and sticks are reported through the emulated Classic Controller (same layout as the Pro Controller).
@@ -60,10 +64,12 @@ In Wii Remote Plus mode:
 - Gyro drift is compensated automatically while the controller is held still.
 
 ### Splatoon Battle Dojo with gyro
-1. Switch your controller to Wii Remote Plus mode (see above).
+1. Switch your controller to Wii Remote Plus mode and reconnect it (see above).
 2. In Battle Dojo, on the controller selection screen: hold D-pad down, hold B, then press ZR and ZL.
 3. Press right stick click (Wii Remote "2") to turn on motion controls.
 4. If an axis moves the wrong way, use Splatoon's invert options.
+
+Debug logging of the Wii Remote protocol to `sd:/wiiu/bloopair/wmplus.txt` can be enabled by building with `-DWMPLUS_LOG`.
 
 The MotionPlus emulation is based on Dolphin's emulated MotionPlus (including its answers to the
 MotionPlus "challenge"). This mode hasn't been tested on every game, so expect rough edges.
