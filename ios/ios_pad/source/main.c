@@ -411,7 +411,7 @@ void processSmdMessages(void)
         } else {
             // handle the rumble bit
             // (but don't cut off the mode feedback buzz)
-            if (controller->rumble && !controller->wm.rumbleTicks && !controller->wm.pulseCount) {
+            if (controller->rumble && !controller->wm.rumbleTicks) {
                 controller->rumble(controller, report->rumble.rumble);
             }
 
