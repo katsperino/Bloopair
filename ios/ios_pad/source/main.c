@@ -410,7 +410,8 @@ void processSmdMessages(void)
             sendOutputData(msg.dev_handle, report->data, msg.length);
         } else {
             // handle the rumble bit
-            if (controller->rumble) {
+            // (but don't cut off the mode feedback buzz)
+            if (controller->rumble && !controller->wm.rumbleTicks) {
                 controller->rumble(controller, report->rumble.rumble);
             }
 
