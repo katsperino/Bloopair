@@ -34,7 +34,7 @@ int snprintf(char* str, size_t size, const char* format, ...);
 /* Diagnostic log: sd:/wiiu/bloopair/logs/wmplus.txt                         */
 /* ------------------------------------------------------------------------- */
 
-#define WMLOG_PATH       BLOOPAIR_MOUNT_PATH "/wiiu/bloopair/logs/wmplus.txt"
+#define WMLOG_PATH       BLOOPAIR_MOUNT_PATH "/wiiu/bloopair/wmplus.txt"
 #define WMLOG_BUF_SIZE   256
 #define WMLOG_MAX_BYTES  (512 * 1024)
 
@@ -42,18 +42,23 @@ static int logSemaphore = -1;
 static int logFile = -1;
 static char* logBuf = NULL;
 static uint32_t logBytes = 0;
-static uint8_t logFailed = 0;
+static uint16_t logRetry = 0;
 
 static void wmlog(const char* fmt, ...)
 {
-    if (logFailed || gFsaHandle < 0 || logBytes > WMLOG_MAX_BYTES) {
+    if (gFsaHandle < 0 || logBytes > WMLOG_MAX_BYTES) {
+        return;
+    }
+    // after a failure, only retry every 50 log calls
+    if (logRetry) {
+        logRetry--;
         return;
     }
 
     if (logSemaphore < 0) {
         logSemaphore = IOS_CreateSemaphore(1, 1);
         if (logSemaphore < 0) {
-            logFailed = 1;
+            logRetry = 50;
             return;
         }
     }
@@ -63,17 +68,17 @@ static void wmlog(const char* fmt, ...)
     if (!logBuf) {
         logBuf = IOS_AllocAligned(CROSS_PROCESS_HEAP_ID, WMLOG_BUF_SIZE, 0x40);
         if (!logBuf) {
-            logFailed = 1;
+            logRetry = 50;
             IOS_SignalSemaphore(logSemaphore);
             return;
         }
     }
 
     if (logFile < 0) {
-        FSA_MakeDir(gFsaHandle, BLOOPAIR_MOUNT_PATH "/wiiu/bloopair/logs", 0x600);
+        // the bloopair folder always exists (paired devices are stored in it)
         if (FSA_OpenFile(gFsaHandle, WMLOG_PATH, "w", &logFile) < 0) {
             logFile = -1;
-            logFailed = 1;
+            logRetry = 50;
             IOS_SignalSemaphore(logSemaphore);
             return;
         }
@@ -95,7 +100,7 @@ static void wmlog(const char* fmt, ...)
     if (FSA_WriteFile(gFsaHandle, logBuf, 1, n, logFile, 0) < 0) {
         FSA_CloseFile(gFsaHandle, logFile);
         logFile = -1;
-        logFailed = 1;
+        logRetry = 50;
     } else {
         FSA_FlushFile(gFsaHandle, logFile);
         logBytes += n;
@@ -944,6 +949,9 @@ static void setMode(Controller* controller, int enabled)
 
 void WiimotePlus_OnInit(Controller* controller)
 {
+    wmlog("controller %d connected, type %02x, remembered wii remote mode %d", controller->handle, controller->type,
+        findKnownBda(controller->bda) >= 0);
+
     memset(&controller->wm, 0, sizeof(controller->wm));
     controller->wm.classicFormat = 1;
     controller->wm.ledMask = 1;
