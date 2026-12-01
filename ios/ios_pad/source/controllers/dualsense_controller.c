@@ -195,6 +195,13 @@ void controllerData_dualsense(Controller* controller, uint8_t* buf, uint16_t len
         if (inRep->buttons.touchpad)
             rep->buttons |= BTN(DUALSENSE_BUTTON_TOUCHPAD);
         
+        // motion data (little endian, 8192 units per g)
+        for (int i = 0; i < 3; i++) {
+            controller->gyro[i] = (int16_t) bswap16(inRep->gyro[i]);
+            controller->accel[i] = ((int16_t) bswap16(inRep->accel[i])) / 2;
+        }
+        controller->hasMotion = 1;
+
         switch (inRep->battery_status) {
         case 0: // discharging
             controller->battery = CLAMP(inRep->battery_level >> 1, 0, 4);
