@@ -197,6 +197,13 @@ void controllerData_dualshock4(Controller* controller, uint8_t* buf, uint16_t le
         controller->battery = CLAMP(inRep->battery_level >> 1, 0, 4);
         controller->isCharging = inRep->cable && inRep->battery_level <= 10;
 
+        // motion data (little endian, 8192 units per g)
+        for (int i = 0; i < 3; i++) {
+            controller->gyro[i] = (int16_t) bswap16(inRep->gyro[i]);
+            controller->accel[i] = ((int16_t) bswap16(inRep->accel[i])) / 2;
+        }
+        controller->hasMotion = 1;
+
         if (!controller->isReady) {
             controller->isReady = 1;
         }

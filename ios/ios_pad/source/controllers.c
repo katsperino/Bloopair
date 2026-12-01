@@ -55,6 +55,11 @@ static int reportThread(void* arg)
                     controller->update(controller);
                 }
 
+                // Wii Remote Plus emulation sends its own reports
+                if (WiimotePlus_Tick(controller)) {
+                    continue;
+                }
+
                 // make sure the controller has the reporting mode set and is ready to send data
                 if (controller->dataReportingMode == WM_REPORT_ID_EXTENSION_DATA_REPORT && 
                     controller->isReady) {
@@ -127,7 +132,7 @@ void controllerInit_dualshock3(Controller* controller);
 void controllerInit_stadia(Controller* controller);
 void controllerInit_switch2(Controller* controller);
 
-int initController(uint8_t* bda, uint8_t handle)
+static int initControllerInternal(uint8_t* bda, uint8_t handle)
 {
     DeviceInfo* info = DeviceInfo_Get(bda);
     if (!info) {
@@ -223,6 +228,15 @@ int initController(uint8_t* bda, uint8_t handle)
     DEBUG_PRINT("unsupported device\n");
     controller->isInitialized = 0;
     return -1;
+}
+
+int initController(uint8_t* bda, uint8_t handle)
+{
+    int res = initControllerInternal(bda, handle);
+    if (res == 0) {
+        WiimotePlus_OnInit(&controllers[handle]);
+    }
+    return res;
 }
 
 void sendControllerInput(Controller* controller)

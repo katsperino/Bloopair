@@ -39,6 +39,7 @@ typedef struct {
     uint8_t report_count;
     uint8_t device;
     uint8_t led;
+    uint8_t has_imu;
 
     // Calibration for full reports
     uint8_t has_left_calib;
@@ -60,6 +61,7 @@ enum {
     SWITCH_COMMAND_SET_INPUT_REPORT_MODE = 0x03,
     SWITCH_COMMAND_SPI_FLASH_READ        = 0x10,
     SWITCH_COMMAND_SET_PLAYER_LEDS       = 0x30,
+    SWITCH_COMMAND_ENABLE_IMU            = 0x40,
     SWITCH_COMMAND_ENABLE_VIBRATION      = 0x48,
 };
 
@@ -134,6 +136,8 @@ typedef struct PACKED {
         uint8_t leds;
 
         uint8_t vibration_enabled;
+
+        uint8_t imu_enabled;
     };
 } SwitchCommandRequest;
 
@@ -203,6 +207,13 @@ typedef struct PACKED {
     uint8_t vibrator;
 } SwitchInputReport;
 CHECK_SIZE(SwitchInputReport, 0xd);
+
+// Full input reports (0x30) are followed by 3 IMU samples, 5ms apart (little endian)
+typedef struct PACKED {
+    int16_t accel[3];
+    int16_t gyro[3];
+} SwitchImuSample;
+CHECK_SIZE(SwitchImuSample, 12);
 
 #define SWITCH_COMMAND_INPUT_REPORT_ID 0x21
 

@@ -22,6 +22,7 @@
 #include "bta/bta_hh.h"
 #include "wiimote_crypto.h"
 #include "configuration.h"
+#include "wiimote_plus.h"
 #include <bloopair/controllers/common.h>
 
 // Information about button bits and the report can be found here:
@@ -100,6 +101,17 @@ struct Controller {
     void* customConfig;
     // size of custom config for IPC passing
     uint32_t customConfigSize;
+
+    // Motion sensor data, for controllers with an IMU (set by the controller driver).
+    // Axes follow the SDL convention: x = right, y = up, z = towards the player.
+    uint8_t hasMotion;
+    // angular velocity, ~16 units per deg/s
+    int16_t gyro[3];
+    // acceleration, 4096 units per g
+    int16_t accel[3];
+
+    // Wii Remote Plus + Classic Controller emulation state
+    WiimotePlusState wm;
 };
 
 extern Controller controllers[BTA_HH_MAX_KNOWN];

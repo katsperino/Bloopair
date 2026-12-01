@@ -39,6 +39,35 @@ Make sure you're using Aroma or Tiramisu. Follow https://wiiu.hacks.guide/#/ to 
 
 If a controller had been paired in the past, simply turn it on again and it should reconnect.
 
+## Wii Remote Plus mode (gyro aiming) — unofficial fork
+This fork adds an experimental mode that makes a controller with a gyroscope show up as a
+**Wii Remote Plus (with built-in MotionPlus) and a Classic Controller Pro attached**.
+Games that read MotionPlus data from a Wii Remote Plus + Classic Controller can then use
+your controller's gyro, for example Splatoon's hidden Battle Dojo motion controls for the TV player.
+
+Supported controllers: DualSense / DualSense Edge, DualShock 4, Switch Pro Controller and Joy-Cons.
+
+**Toggle:** hold `Minus + left stick click + right stick click` (in the Pro Controller button layout;
+on a DualSense that's Create + L3 + R3) for one second. The controller rumbles briefly.
+Do the same again to switch back to normal Pro Controller mode.
+The mode is remembered for that controller until the console is turned off.
+If a game doesn't pick up the change, turn the controller off and on again: it reconnects in the new mode.
+
+In Wii Remote Plus mode:
+- Buttons and sticks are reported through the emulated Classic Controller (same layout as the Pro Controller).
+- Left stick click = Wii Remote **1**, right stick click (or DualSense/DualShock touchpad click) = Wii Remote **2**.
+- The gyro is reported through the emulated MotionPlus, the accelerometer through the Wii Remote.
+- Gyro drift is compensated automatically while the controller is held still.
+
+### Splatoon Battle Dojo with gyro
+1. Switch your controller to Wii Remote Plus mode (see above).
+2. In Battle Dojo, on the controller selection screen: hold D-pad down, hold B, then press ZR and ZL.
+3. Press right stick click (Wii Remote "2") to turn on motion controls.
+4. If an axis moves the wrong way, use Splatoon's invert options.
+
+The MotionPlus emulation is based on Dolphin's emulated MotionPlus (including its answers to the
+MotionPlus "challenge"). This mode hasn't been tested on every game, so expect rough edges.
+
 ## Koopair
 Koopair is the Bloopair companion app which comes with Bloopair.  
 
