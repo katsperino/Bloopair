@@ -647,9 +647,8 @@ static void applyLeds(Controller* controller)
     uint8_t led = controller->wm.ledMask & 0xf;
     if (controller->wm.active && controller->setPlayerLed == controllerSetLed_switch) {
         // switch subcommand 0x30: low nibble = on, high nibble = flashing
-        led <<= 4;
-        // TEST BUILD: solid leds show the configuration number (1-8, binary)
-        led |= (gyroConfig + 1) & 0xf;
+        // TEST BUILD: solid leds only show the configuration number (1-8, binary), no blinking
+        led = (gyroConfig + 1) & 0xf;
     }
 
     controller->setPlayerLed(controller, led);
@@ -1057,6 +1056,19 @@ int WiimotePlus_Tick(Controller* controller)
 {
     WiimotePlusState* wm = &controller->wm;
 
+    // TEST BUILD: buzz pulseCount times (130 ms on, 130 ms off)
+    if (wm->pulseCount && controller->rumble) {
+        if (wm->pulseTimer == 0) {
+            controller->rumble(controller, 1);
+        } else if (wm->pulseTimer == 13) {
+            controller->rumble(controller, 0);
+        }
+        if (++wm->pulseTimer >= 26) {
+            wm->pulseTimer = 0;
+            wm->pulseCount--;
+        }
+    }
+
     // mode feedback rumble
     if (wm->rumbleTicks && controller->rumble) {
         uint16_t t = --wm->rumbleTicks;
@@ -1106,6 +1118,9 @@ int WiimotePlus_Tick(Controller* controller)
                 wm->cfgLatched = 1;
                 wm->cfgTicks = 0;
                 gyroConfig = (gyroConfig + 1) & 7;
+                // buzz the setting number (1-8) so it doesn't depend on the leds
+                wm->pulseCount = gyroConfig + 1;
+                wm->pulseTimer = 0;
                 applyLeds(controller);
                 memset(wm->gyroBias, 0, sizeof(wm->gyroBias));
             }
