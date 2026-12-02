@@ -36,12 +36,16 @@ Supported controllers: DualSense / DualSense Edge, DualShock 4, Switch Pro Contr
 
 **Toggle:** hold `Minus + left stick click + right stick click` (in the Pro Controller button layout;
 on a DualSense that's Create + L3 + R3) for one second. Two short buzzes = Wii Remote Plus mode, one long buzz = back to Pro Controller mode.
-The mode is remembered for that controller until the console is turned off.
+The mode is remembered for that controller, also after restarting the console
+(stored in `sd:/wiiu/bloopair/wmplus_mode.bin`), so you only have to switch once.
 
-**After switching, turn the controller off and on again.** The console only checks for a MotionPlus
+**After switching the first time, turn the controller off and on again.** The console only checks for a MotionPlus
 when a controller connects, and in Wii Remote Plus mode the controller then also connects under the
 Bluetooth name of a real Wii Remote Plus (`Nintendo RVL-CNT-01-TR`), which the console needs before it
 will turn on the MotionPlus. The name is only changed in memory, no re-pairing needed.
+
+Games that need a real Wii U Pro Controller don't work with a controller in this mode, so switch back with the
+same combo for those.
 
 In Wii Remote Plus mode:
 - Buttons and sticks are reported through the emulated Classic Controller (same layout as the Pro Controller).
@@ -50,10 +54,12 @@ In Wii Remote Plus mode:
 - Gyro drift is compensated automatically while the controller is held still.
 
 ### Splatoon Battle Dojo with gyro
-1. Switch your controller to Wii Remote Plus mode and reconnect it (see above).
-2. In Battle Dojo, on the controller selection screen: hold D-pad down, hold B, then press ZR and ZL.
-3. Press right stick click (Wii Remote "2") to turn on motion controls.
-4. The axis directions and accelerometer orientation were tuned by hand with a Switch Pro Controller in Splatoon. Other controllers may need different signs (see `buildMplsData` / `buildAccel` in `wiimote_plus.c`).
+1. Switch your controller to Wii Remote Plus mode and reconnect it (see above, only needed once).
+2. In Battle Dojo, on the controller selection screen, hold `Plus + Minus` for one second. The controller buzzes
+   briefly and enters the whole code for you (hold D-pad down + B, press ZL + ZR, then Wii Remote "2").
+   If nothing happens, try again: every second run uses a slightly different timing for the last press.
+   You can also do it by hand: hold D-pad down + B, press ZR and ZL, then press right stick click (Wii Remote "2").
+3. The axis directions and accelerometer orientation were tuned by hand with a Switch Pro Controller in Splatoon. Other controllers may need different signs (see `buildMplsData` / `buildAccel` in `wiimote_plus.c`).
 
 Debug logging of the Wii Remote protocol to `sd:/wiiu/bloopair/wmplus.txt` can be enabled by building with `-DWMPLUS_LOG`.
 

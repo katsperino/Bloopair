@@ -60,6 +60,11 @@ typedef struct {
     int32_t gyroBias[3];
     int16_t prevGyro[3];
     uint8_t stillTicks;
+    // Dojo code macro
+    uint16_t macroTicks;
+    uint16_t macroHoldTicks;
+    uint8_t macroLatched;
+    uint8_t macroVariant;
 } WiimotePlusState;
 
 typedef struct Controller Controller;

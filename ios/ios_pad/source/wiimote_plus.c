@@ -192,6 +192,68 @@ static int findKnownBda(const uint8_t* bda)
     return -1;
 }
 
+// The controllers in Wii Remote Plus mode are stored on the SD card, so the mode survives
+// a console restart: sd:/wiiu/bloopair/wmplus_mode.bin = count (1 byte) + 6 bytes per controller.
+#define MODE_FILE_PATH BLOOPAIR_MOUNT_PATH "/wiiu/bloopair/wmplus_mode.bin"
+#define MODE_FILE_SIZE (1 + 6 * BTA_HH_MAX_KNOWN)
+
+static int modesLoaded = 0;
+
+static void loadModes(void)
+{
+    if (modesLoaded || gFsaHandle < 0) {
+        return;
+    }
+    modesLoaded = 1;
+
+    uint8_t* buf = IOS_AllocAligned(CROSS_PROCESS_HEAP_ID, 0x100, 0x40);
+    if (!buf) {
+        return;
+    }
+
+    int file = -1;
+    if (FSA_OpenFile(gFsaHandle, MODE_FILE_PATH, "r", &file) >= 0) {
+        memset(buf, 0, 0x100);
+        int read = FSA_ReadFile(gFsaHandle, buf, 1, MODE_FILE_SIZE, file, 0);
+        FSA_CloseFile(gFsaHandle, file);
+        if (read >= 1 && buf[0] <= BTA_HH_MAX_KNOWN && read >= 1 + 6 * buf[0]) {
+            knownWiimoteModeCount = buf[0];
+            for (int i = 0; i < buf[0]; i++) {
+                memcpy(knownWiimoteModeBdas[i], buf + 1 + 6 * i, 6);
+            }
+        }
+    }
+
+    IOS_Free(CROSS_PROCESS_HEAP_ID, buf);
+}
+
+static void saveModes(void)
+{
+    if (gFsaHandle < 0) {
+        return;
+    }
+
+    uint8_t* buf = IOS_AllocAligned(CROSS_PROCESS_HEAP_ID, 0x100, 0x40);
+    if (!buf) {
+        return;
+    }
+
+    memset(buf, 0, 0x100);
+    buf[0] = knownWiimoteModeCount;
+    for (int i = 0; i < knownWiimoteModeCount; i++) {
+        memcpy(buf + 1 + 6 * i, knownWiimoteModeBdas[i], 6);
+    }
+
+    int file = -1;
+    if (FSA_OpenFile(gFsaHandle, MODE_FILE_PATH, "w", &file) >= 0) {
+        FSA_WriteFile(gFsaHandle, buf, 1, 1 + 6 * knownWiimoteModeCount, file, 0);
+        FSA_FlushFile(gFsaHandle, file);
+        FSA_CloseFile(gFsaHandle, file);
+    }
+
+    IOS_Free(CROSS_PROCESS_HEAP_ID, buf);
+}
+
 static void rememberBda(const uint8_t* bda, int enabled)
 {
     int idx = findKnownBda(bda);
@@ -871,12 +933,44 @@ static void buildAccel(Controller* controller, uint8_t* acc, uint16_t* coreLsb)
     *coreLsb = ((x & 0x3) << 13) | (((y >> 1) & 1) << 5) | (((z >> 1) & 1) << 6);
 }
 
+// Splatoon's hidden motion control mode is unlocked with: hold D-pad down + B, press ZL + ZR,
+// then press "2" on the Wii Remote. While the macro runs, the console is sent that sequence
+// instead of the real buttons. Variant 0 keeps down + B held while "2" is pressed, variant 1
+// lets go of everything first.
+#define MACRO_TICKS TICKS_MS(1700)
+
+static void applyMacro(WiimotePlusState* wm, BloopairReportBuffer* mapped)
+{
+    uint16_t t = wm->macroTicks;
+    if (!t) {
+        return;
+    }
+
+    const uint32_t hold = BTN(BLOOPAIR_PRO_BUTTON_DOWN) | BTN(BLOOPAIR_PRO_BUTTON_B);
+    const uint32_t zz = BTN(BLOOPAIR_PRO_TRIGGER_ZL) | BTN(BLOOPAIR_PRO_TRIGGER_ZR);
+    const uint32_t two = BTN(BLOOPAIR_PRO_BUTTON_STICK_R);
+
+    uint32_t b;
+    if (t < TICKS_MS(600)) {
+        b = hold;
+    } else if (t < TICKS_MS(900)) {
+        b = hold | zz;
+    } else if (t < TICKS_MS(1200)) {
+        b = wm->macroVariant ? 0 : hold;
+    } else {
+        b = (wm->macroVariant ? 0 : hold) | two;
+    }
+
+    mapped->buttons = b;
+}
+
 static void sendInput(Controller* controller)
 {
     WiimotePlusState* wm = &controller->wm;
 
     BloopairReportBuffer mapped;
     mapControllerInput(controller, &controller->reportBuffer, &mapped);
+    applyMacro(wm, &mapped);
 
     // extension data
     uint8_t ext[21];
@@ -987,6 +1081,7 @@ static void setMode(Controller* controller, int enabled)
     wm->active = enabled;
 
     rememberBda(controller->bda, enabled);
+    saveModes();
 
     // takes effect the next time the controller connects
     applyDeviceName(controller, enabled);
@@ -1034,8 +1129,11 @@ static void applyDeviceName(Controller* controller, int wiiRemotePlus)
 
 void WiimotePlus_OnInit(Controller* controller)
 {
+    loadModes();
     wmlog("controller %d connected, type %02x, remembered wii remote mode %d", controller->handle, controller->type,
         findKnownBda(controller->bda) >= 0);
+
+    loadModes();
 
     memset(&controller->wm, 0, sizeof(controller->wm));
     controller->wm.classicFormat = 1;
@@ -1089,6 +1187,36 @@ int WiimotePlus_Tick(Controller* controller)
         } else {
             wm->comboTicks = 0;
             wm->comboLatched = 0;
+        }
+    }
+
+    // Dojo code macro: Plus + Minus held for a second (only in Wii Remote Plus mode)
+    if (wm->macroTicks) {
+        if (++wm->macroTicks >= MACRO_TICKS) {
+            wm->macroTicks = 0;
+        }
+    }
+    if (controller->isReady && controller->mapping && wm->active) {
+        BloopairReportBuffer mapped;
+        mapControllerInput(controller, &controller->reportBuffer, &mapped);
+
+        const uint32_t macroCombo = BTN(BLOOPAIR_PRO_BUTTON_PLUS) | BTN(BLOOPAIR_PRO_BUTTON_MINUS);
+        if ((mapped.buttons & macroCombo) == macroCombo) {
+            if (!wm->macroLatched && !wm->macroTicks && ++wm->macroHoldTicks >= COMBO_HOLD_TICKS) {
+                wm->macroLatched = 1;
+                wm->macroHoldTicks = 0;
+                // alternate between the two variants on every run
+                static uint8_t macroRuns = 0;
+                wm->macroVariant = macroRuns++ & 1;
+                wm->macroTicks = 1;
+                // short buzz to confirm
+                wm->rumbleDouble = 0;
+                wm->rumbleOn = 0;
+                wm->rumbleTicks = TICKS_MS(120);
+            }
+        } else {
+            wm->macroHoldTicks = 0;
+            wm->macroLatched = 0;
         }
     }
 
